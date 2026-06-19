@@ -1,0 +1,225 @@
+const dayjs = require("dayjs");
+const db = require("./db");
+
+const zones = [
+  {
+    name: "党员活动室",
+    description: "用于党员学习、组织生活、党建活动等",
+    capacity: 30,
+    openStart: "08:00",
+    openEnd: "20:00",
+  },
+  {
+    name: "技能培训室",
+    description: "家政技能培训、职业技能提升、讲座等",
+    capacity: 20,
+    openStart: "09:00",
+    openEnd: "21:00",
+  },
+  {
+    name: "直播室",
+    description: "网络直播、短视频录制、线上推广",
+    capacity: 1,
+    openStart: "08:00",
+    openEnd: "22:00",
+  },
+  {
+    name: "暖心权益服务中心",
+    description: "权益咨询、心理疏导、帮扶服务",
+    capacity: 5,
+    openStart: "09:00",
+    openEnd: "18:00",
+  },
+  {
+    name: "匠心托育角",
+    description: "员工子女临时托育、亲子活动",
+    capacity: 8,
+    openStart: "08:00",
+    openEnd: "18:00",
+  },
+];
+
+const users = [
+  { name: "张阿姨", phone: "13800000001", role: "staff" },
+  { name: "李姐", phone: "13800000002", role: "staff" },
+  { name: "王师傅", phone: "13800000003", role: "staff" },
+  { name: "赵大姐", phone: "13800000004", role: "staff" },
+  { name: "陈运营", phone: "13900000001", role: "admin" },
+];
+
+function seed() {
+  const zoneCount = db.prepare("SELECT COUNT(*) as cnt FROM zones").get().cnt;
+  const userCount = db.prepare("SELECT COUNT(*) as cnt FROM users").get().cnt;
+  const bookingCount = db
+    .prepare("SELECT COUNT(*) as cnt FROM bookings")
+    .get().cnt;
+
+  if (zoneCount > 0 || userCount > 0 || bookingCount > 0) {
+    console.log("数据库已有数据，跳过种子数据插入");
+    return;
+  }
+
+  const insertZone = db.prepare(`
+    INSERT INTO zones (name, description, capacity, open_start, open_end)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const zoneIds = [];
+  for (const z of zones) {
+    const r = insertZone.run(
+      z.name,
+      z.description,
+      z.capacity,
+      z.openStart,
+      z.openEnd,
+    );
+    zoneIds.push(r.lastInsertRowid);
+    console.log(`创建功能区：${z.name}`);
+  }
+
+  const insertUser = db.prepare(`
+    INSERT INTO users (name, phone, role) VALUES (?, ?, ?)
+  `);
+
+  const userIds = [];
+  for (const u of users) {
+    const r = insertUser.run(u.name, u.phone, u.role);
+    userIds.push(r.lastInsertRowid);
+    console.log(
+      `创建用户：${u.name}（${u.role === "admin" ? "运营" : "家政人员"}）`,
+    );
+  }
+
+  const today = dayjs().format("YYYY-MM-DD");
+  const insertBooking = db.prepare(`
+    INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, checkin_time, remark)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const sampleBookings = [
+    {
+      zoneIdx: 0,
+      userIdx: 0,
+      start: "09:00",
+      end: "11:00",
+      status: "completed",
+      checkin: "08:55",
+      remark: "党员学习会",
+    },
+    {
+      zoneIdx: 0,
+      userIdx: 4,
+      start: "14:00",
+      end: "16:00",
+      status: "pending",
+      remark: "组织生活会",
+    },
+    {
+      zoneIdx: 1,
+      userIdx: 1,
+      start: "10:00",
+      end: "12:00",
+      status: "checked_in",
+      checkin: "09:50",
+      remark: "育婴技能培训",
+    },
+    {
+      zoneIdx: 1,
+      userIdx: 2,
+      start: "14:00",
+      end: "17:00",
+      status: "pending",
+      remark: "家政服务进阶班",
+    },
+    {
+      zoneIdx: 2,
+      userIdx: 0,
+      start: "10:00",
+      end: "11:00",
+      status: "completed",
+      checkin: "09:58",
+      remark: "家政服务直播",
+    },
+    {
+      zoneIdx: 2,
+      userIdx: 1,
+      start: "14:00",
+      end: "15:00",
+      status: "checked_in",
+      checkin: "13:55",
+      remark: "育儿知识直播",
+    },
+    {
+      zoneIdx: 2,
+      userIdx: 2,
+      start: "16:00",
+      end: "17:00",
+      status: "pending",
+      remark: "收纳技巧分享",
+    },
+    {
+      zoneIdx: 3,
+      userIdx: 3,
+      start: "10:00",
+      end: "11:00",
+      status: "completed",
+      checkin: "10:05",
+      remark: "权益咨询",
+    },
+    {
+      zoneIdx: 3,
+      userIdx: 0,
+      start: "15:00",
+      end: "16:00",
+      status: "pending",
+      remark: "心理疏导",
+    },
+    {
+      zoneIdx: 4,
+      userIdx: 1,
+      start: "09:00",
+      end: "11:00",
+      status: "checked_in",
+      checkin: "08:50",
+      remark: "临时托育",
+    },
+    {
+      zoneIdx: 4,
+      userIdx: 2,
+      start: "14:00",
+      end: "16:00",
+      status: "pending",
+      remark: "亲子活动",
+    },
+    {
+      zoneIdx: 1,
+      userIdx: 3,
+      start: "19:00",
+      end: "21:00",
+      status: "pending",
+      remark: "晚间技能提升课",
+    },
+  ];
+
+  for (const b of sampleBookings) {
+    const startTime = `${today} ${b.start}:00`;
+    const endTime = `${today} ${b.end}:00`;
+    const checkinTime = b.checkin ? `${today} ${b.checkin}:00` : null;
+    insertBooking.run(
+      zoneIds[b.zoneIdx],
+      userIds[b.userIdx],
+      startTime,
+      endTime,
+      b.status,
+      checkinTime,
+      b.remark,
+    );
+    console.log(
+      `创建预约：${zones[b.zoneIdx].name} - ${b.start}~${b.end} - ${users[b.userIdx].name} (${b.status})`,
+    );
+  }
+
+  console.log("\n种子数据插入完成！");
+}
+
+seed();
