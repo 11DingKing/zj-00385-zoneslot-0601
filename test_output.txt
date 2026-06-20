@@ -1,0 +1,20 @@
+功能区预约系统 - 全面测试
+测试日期: 2026-06-27
+
+============================================================
+场景一: 直播室满员测试（容量=1）
+============================================================
+  ✗ 第一个用户预约成功: 该时段您已有"直播室"的预约，同一时段不能预约多个功能区
+
+❌ 测试执行出错: 该时段您已有"直播室"的预约，同一时段不能预约多个功能区
+Error: 该时段您已有"直播室"的预约，同一时段不能预约多个功能区
+    at Object.createBooking (/Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/src/services/bookingService.js:128:11)
+    at /Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/test/scenarios.js:80:36
+    at logCase (/Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/test/scenarios.js:24:20)
+    at testLiveRoomFullCapacity (/Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/test/scenarios.js:79:3)
+    at runAllTests (/Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/test/scenarios.js:502:5)
+    at Object.<anonymous> (/Users/ding/Documents/SOLOCODE 3/0618/macmini/zj-00385-zoneslot-2/test/scenarios.js:518:1)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)

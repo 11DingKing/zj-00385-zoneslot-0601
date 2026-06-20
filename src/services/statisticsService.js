@@ -31,8 +31,10 @@ function getZoneUtilization(zoneId, startDate, endDate) {
     parseTimeToMinutes(zone.open_end) - parseTimeToMinutes(zone.open_start);
 
   let totalBookedMinutes = 0;
+  let uniqueUsers = new Set();
   for (const b of bookings) {
     totalBookedMinutes += dayjs(b.end_time).diff(dayjs(b.start_time), "minute");
+    uniqueUsers.add(b.user_id);
   }
 
   const totalCapacityMinutes = openMinutesPerDay * days * zone.capacity;
@@ -40,6 +42,10 @@ function getZoneUtilization(zoneId, startDate, endDate) {
     totalCapacityMinutes > 0
       ? ((totalBookedMinutes / totalCapacityMinutes) * 100).toFixed(2)
       : 0;
+
+  const avgBookingsPerDay = bookings.length / days;
+  const avgDurationMinutes =
+    bookings.length > 0 ? totalBookedMinutes / bookings.length : 0;
 
   return {
     zoneId,
@@ -56,6 +62,9 @@ function getZoneUtilization(zoneId, startDate, endDate) {
     totalCapacityMinutes,
     utilizationRate: parseFloat(utilizationRate),
     bookingCount: bookings.length,
+    uniqueUserCount: uniqueUsers.size,
+    avgBookingsPerDay: parseFloat(avgBookingsPerDay.toFixed(2)),
+    avgDurationMinutes: parseFloat(avgDurationMinutes.toFixed(1)),
   };
 }
 
@@ -65,6 +74,9 @@ function getAllZonesUtilization(startDate, endDate) {
 }
 
 function getPeakHours(zoneId, startDate, endDate) {
+  const zone = db.prepare("SELECT * FROM zones WHERE id = ?").get(zoneId);
+  if (!zone) throw new Error("功能区不存在");
+
   const start = dayjs(
     startDate || dayjs().subtract(7, "day").format("YYYY-MM-DD"),
   );
@@ -82,6 +94,8 @@ function getPeakHours(zoneId, startDate, endDate) {
     )
     .all(zoneId, start.format("YYYY-MM-DD"), end.format("YYYY-MM-DD"));
 
+  const days = end.diff(start, "day") + 1;
+
   const hourCounts = {};
   for (let h = 6; h <= 22; h++) {
     hourCounts[h] = 0;
@@ -98,21 +112,34 @@ function getPeakHours(zoneId, startDate, endDate) {
   }
 
   const hours = Object.entries(hourCounts)
-    .map(([hour, count]) => ({ hour: parseInt(hour), count }))
-    .sort((a, b) => b.count - a.count);
+    .map(([hour, count]) => ({
+      hour: parseInt(hour),
+      count,
+      avgCount: parseFloat((count / days).toFixed(2)),
+      utilizationRate: parseFloat(
+        ((count / days / zone.capacity) * 100).toFixed(2),
+      ),
+    }))
+    .sort((a, b) => b.utilizationRate - a.utilizationRate);
 
-  const maxCount = hours[0]?.count || 0;
-  const peakHours = hours.filter((h) => h.count === maxCount && maxCount > 0);
+  const maxUtilization = hours[0]?.utilizationRate || 0;
+  const peakHours = hours.filter(
+    (h) => h.utilizationRate === maxUtilization && maxUtilization > 0,
+  );
 
   return {
     zoneId,
+    zoneName: zone.name,
+    capacity: zone.capacity,
     period: {
       start: start.format("YYYY-MM-DD"),
       end: end.format("YYYY-MM-DD"),
     },
+    days,
     hourCounts: hours,
     peakHours,
-    maxCount,
+    maxUtilization,
+    maxAvgCount: hours[0]?.avgCount || 0,
   };
 }
 

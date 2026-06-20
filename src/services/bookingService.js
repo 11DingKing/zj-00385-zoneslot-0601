@@ -51,14 +51,54 @@ function getActiveBookingsCount(
   return rows.cnt;
 }
 
+function getUserActiveBookingsAtTime(
+  userId,
+  startTime,
+  endTime,
+  excludeBookingId = null,
+) {
+  const rows = db
+    .prepare(
+      `
+    SELECT b.*, z.name as zone_name
+    FROM bookings b
+    JOIN zones z ON b.zone_id = z.id
+    WHERE b.user_id = ?
+      AND b.status IN ('pending', 'checked_in')
+      AND b.start_time < ?
+      AND b.end_time > ?
+      ${excludeBookingId ? "AND b.id != ?" : ""}
+    ORDER BY b.start_time ASC
+    LIMIT 1
+  `,
+    )
+    .get(
+      excludeBookingId
+        ? [userId, endTime, startTime, excludeBookingId]
+        : [userId, endTime, startTime],
+    );
+  return rows || null;
+}
+
 function checkUserMissedLimit(userId) {
   const user = db
     .prepare("SELECT missed_count, is_blocked FROM users WHERE id = ?")
     .get(userId);
   if (!user) throw new Error("用户不存在");
   if (user.is_blocked) throw new Error("该用户已被限制预约");
-  if (user.missed_count >= MAX_MISSED_COUNT)
+  if (user.missed_count >= MAX_MISSED_COUNT) {
+    db.prepare("UPDATE users SET is_blocked = 1 WHERE id = ?").run(userId);
     throw new Error(`爽约次数已达${MAX_MISSED_COUNT}次，暂时无法预约`);
+  }
+  return user;
+}
+
+function checkUserCheckinEligibility(userId) {
+  const user = db
+    .prepare("SELECT missed_count, is_blocked FROM users WHERE id = ?")
+    .get(userId);
+  if (!user) throw new Error("用户不存在");
+  if (user.is_blocked) throw new Error("该用户已被限制预约，无法签到");
   return user;
 }
 
@@ -83,28 +123,42 @@ function createBooking({ zoneId, userId, startTime, endTime, remark }) {
 
   checkUserMissedLimit(userId);
 
-  const currentCount = getActiveBookingsCount(zoneId, startTime, endTime);
-  if (currentCount >= zone.capacity) {
-    throw new Error("该时段容量已满，请选择其他时段");
+  const userConflict = getUserActiveBookingsAtTime(userId, startTime, endTime);
+  if (userConflict) {
+    throw new Error(
+      `该时段您已有"${userConflict.zone_name}"的预约，同一时段不能预约多个功能区`,
+    );
   }
 
-  const result = db
-    .prepare(
-      `
-    INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, remark)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `,
-    )
-    .run(
-      zoneId,
-      userId,
-      startTime,
-      endTime,
-      BOOKING_STATUS.PENDING,
-      remark || null,
-    );
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const currentCount = getActiveBookingsCount(zoneId, startTime, endTime);
+    if (currentCount >= zone.capacity) {
+      throw new Error("该时段容量已满，请选择其他时段");
+    }
 
-  return getBookingById(result.lastInsertRowid);
+    const result = db
+      .prepare(
+        `
+      INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, remark)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `,
+      )
+      .run(
+        zoneId,
+        userId,
+        startTime,
+        endTime,
+        BOOKING_STATUS.PENDING,
+        remark || null,
+      );
+
+    db.exec("COMMIT");
+    return getBookingById(result.lastInsertRowid);
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 function getBookingById(id) {
@@ -199,6 +253,8 @@ function checkinBooking(id) {
     throw new Error("只有待签到的预约可以签到");
   }
 
+  checkUserCheckinEligibility(booking.user_id);
+
   const now = dayjs();
   const startTime = dayjs(booking.start_time);
   const endTime = dayjs(booking.end_time);
@@ -210,14 +266,45 @@ function checkinBooking(id) {
     throw new Error("预约已结束，无法签到");
   }
 
-  db.prepare(
-    `
-    UPDATE bookings SET status = ?, checkin_time = datetime('now', 'localtime'), updated_at = datetime('now', 'localtime')
-    WHERE id = ?
-  `,
-  ).run(BOOKING_STATUS.CHECKED_IN, id);
+  const userConflict = getUserActiveBookingsAtTime(
+    booking.user_id,
+    booking.start_time,
+    booking.end_time,
+    id,
+  );
+  if (userConflict && userConflict.status === BOOKING_STATUS.CHECKED_IN) {
+    throw new Error(
+      `该时段您已在"${userConflict.zone_name}"签到，同一时段不能在多个功能区签到`,
+    );
+  }
 
-  return getBookingById(id);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const currentCount = getActiveBookingsCount(
+      booking.zone_id,
+      booking.start_time,
+      booking.end_time,
+    );
+    const zone = db
+      .prepare("SELECT capacity FROM zones WHERE id = ?")
+      .get(booking.zone_id);
+    if (currentCount > zone.capacity) {
+      throw new Error("该时段容量异常，请联系管理员");
+    }
+
+    db.prepare(
+      `
+      UPDATE bookings SET status = ?, checkin_time = datetime('now', 'localtime'), updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `,
+    ).run(BOOKING_STATUS.CHECKED_IN, id);
+
+    db.exec("COMMIT");
+    return getBookingById(id);
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 function processMissedBookings() {
@@ -282,4 +369,6 @@ module.exports = {
   getActiveBookingsCount,
   isTimeOverlap,
   checkUserMissedLimit,
+  checkUserCheckinEligibility,
+  getUserActiveBookingsAtTime,
 };
