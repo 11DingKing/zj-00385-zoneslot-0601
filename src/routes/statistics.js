@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const statisticsService = require("../services/statisticsService");
+const operationsService = require("../services/operationsService");
 
 router.get("/dashboard", (req, res) => {
   try {
@@ -92,6 +93,16 @@ router.get("/priority-slots", (req, res) => {
   try {
     const { startDate, endDate } = req.query;
     const stats = statisticsService.getPrioritySlotsStats(startDate, endDate);
+    res.json({ data: stats });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get("/operations-view", (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const stats = operationsService.getOperationsView({ startDate, endDate });
     res.json({ data: stats });
   } catch (err) {
     res.status(400).json({ error: err.message });

@@ -254,4 +254,141 @@ function seed() {
   console.log("\n种子数据插入完成！");
 }
 
+const DEMO_REMARK_TAG = "[运营演示]";
+
+function ensureDemoUsers() {
+  const existing = db
+    .prepare("SELECT phone FROM users WHERE phone LIKE '155%'")
+    .all()
+    .map((u) => u.phone);
+  const insert = db.prepare(
+    "INSERT OR IGNORE INTO users (name, phone, role) VALUES (?, ?, 'staff')",
+  );
+  const pool = [];
+  for (let i = 1; i <= 25; i++) {
+    const phone = `1550000${String(i).padStart(4, "0")}`;
+    if (!existing.includes(phone)) {
+      insert.run(`演示用户${i}`, phone);
+    }
+    pool.push(db.prepare("SELECT id FROM users WHERE phone = ?").get(phone).id);
+  }
+  return pool;
+}
+
+function seedOperationsDemo() {
+  const zoneCount = db.prepare("SELECT COUNT(*) as cnt FROM zones").get().cnt;
+  if (zoneCount === 0) {
+    console.log("未发现功能区，请先执行 npm run seed");
+    return;
+  }
+
+  const zones = db.prepare("SELECT * FROM zones").all();
+  const byName = Object.fromEntries(zones.map((z) => [z.name, z]));
+  const live = byName["直播室"];
+  const training = byName["技能培训室"];
+  const nursery = byName["匠心托育角"];
+  const party = byName["党员活动室"];
+  const rights = byName["暖心权益服务中心"];
+  if (!live || !training || !nursery || !party || !rights) {
+    console.log("功能区不全，跳过运营演示数据生成");
+    return;
+  }
+
+  const deleted = db
+    .prepare("DELETE FROM bookings WHERE remark LIKE ?")
+    .run(`%${DEMO_REMARK_TAG}%`);
+  console.log(`已清理历史运营演示数据：${deleted.changes} 条`);
+
+  const pool = ensureDemoUsers();
+
+  const insertBooking = db.prepare(`
+    INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, checkin_time, remark)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const today = dayjs();
+  let generated = 0;
+
+  for (let i = 20; i >= 0; i--) {
+    const d = today.subtract(i, "day");
+    const date = d.format("YYYY-MM-DD");
+    const weekday = d.day();
+    const isWeekday = weekday >= 1 && weekday <= 5;
+
+    const insert = (zone, sh, eh, status, userIdx) => {
+      const start = `${date} ${sh}:00`;
+      const end = `${date} ${eh}:00`;
+      const checkin =
+        status === "checked_in" || status === "completed"
+          ? `${date} ${sh}:00`
+          : null;
+      insertBooking.run(
+        zone.id,
+        pool[userIdx % pool.length],
+        start,
+        end,
+        status,
+        checkin,
+        `${DEMO_REMARK_TAG} ${zone.name} ${sh}-${eh}`,
+      );
+      generated++;
+    };
+
+    insert(live, "10:00", "11:00", i < 2 ? "checked_in" : "completed", 0);
+
+    insert(live, "14:00", "15:00", i < 2 ? "checked_in" : "completed", 1);
+
+    const sixteenMissed = i % 5 === 0 || i % 5 === 2;
+    insert(live, "16:00", "17:00", sixteenMissed ? "missed" : "completed", 2);
+
+    if (isWeekday) {
+      for (let k = 0; k < 18; k++) {
+        insert(training, "19:00", "21:00", "completed", k);
+      }
+      if (i % 3 === 0) {
+        insert(training, "19:00", "21:00", "missed", 19);
+      }
+    }
+
+    const morningNursery = Math.min(8, nursery.capacity);
+    for (let k = 0; k < morningNursery; k++) {
+      insert(nursery, "09:00", "11:00", "completed", k);
+    }
+    for (let k = 0; k < 6; k++) {
+      insert(
+        nursery,
+        "14:00",
+        "16:00",
+        k === 0 && i % 4 === 0 ? "missed" : "completed",
+        k + 8,
+      );
+    }
+
+    if (weekday === 5) {
+      for (let k = 0; k < 12; k++) {
+        insert(party, "14:00", "17:00", "completed", k);
+      }
+    }
+
+    for (let k = 0; k < 4; k++) {
+      insert(rights, "10:00", "11:00", "completed", k);
+    }
+    for (let k = 0; k < 2; k++) {
+      insert(
+        rights,
+        "15:00",
+        "16:00",
+        k === 0 && i % 6 === 0 ? "missed" : "completed",
+        k + 4,
+      );
+    }
+  }
+
+  console.log(`运营演示数据生成完成：${generated} 条历史预约（最近21天）`);
+}
+
 seed();
+
+if (process.argv.includes("--demo")) {
+  seedOperationsDemo();
+}

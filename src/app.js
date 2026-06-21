@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 const db = require("./db");
 const bookingService = require("./services/bookingService");
 const recurringSlotService = require("./services/recurringSlotService");
@@ -25,6 +26,12 @@ app.use((req, res, next) => {
 
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", message: "服务中心预约系统运行中" });
+});
+
+app.use(express.static(path.join(__dirname, "..", "public")));
+
+app.get("/", (req, res) => {
+  res.redirect("/operations.html");
 });
 
 app.use("/api/zones", zonesRouter);

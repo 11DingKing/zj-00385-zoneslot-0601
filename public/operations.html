@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>运营视图 · 功能区占用热力</title>
+    <style>
+      :root {
+        --bg: #f4f6fa;
+        --card: #ffffff;
+        --ink: #1f2a37;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --brand: #2563eb;
+        --red: #e53935;
+        --amber: #f59e0b;
+        --green: #16a34a;
+        --shadow:
+          0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+      }
+      .wrap {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 20px 24px 56px;
+      }
+      header.bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      header.bar h1 {
+        font-size: 20px;
+        margin: 0;
+        font-weight: 700;
+      }
+      header.bar .sub {
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 2px;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .controls label {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      input[type="date"],
+      select,
+      button {
+        height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--ink);
+        padding: 0 10px;
+        font-size: 13px;
+        outline: none;
+      }
+      input[type="date"]:focus,
+      select:focus {
+        border-color: var(--brand);
+      }
+      button {
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--brand);
+        color: #fff;
+        border-color: var(--brand);
+      }
+      button.primary:hover {
+        background: #1d4ed8;
+      }
+      button.ghost {
+        background: #fff;
+      }
+      button.ghost:hover {
+        background: #f1f5f9;
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .kpi {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow);
+      }
+      .kpi .label {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .kpi .value {
+        font-size: 24px;
+        font-weight: 700;
+        margin-top: 4px;
+      }
+      .kpi .hint {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .kpi.red .value {
+        color: var(--red);
+      }
+      .kpi.amber .value {
+        color: var(--amber);
+      }
+      .kpi.green .value {
+        color: var(--green);
+      }
+
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1.55fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+      .grid3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        padding: 16px;
+      }
+      .card h2 {
+        font-size: 15px;
+        margin: 0 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .card h2 .badge {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #eef2ff;
+        color: var(--brand);
+      }
+      .card h2 .count {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .heat-wrap {
+        overflow-x: auto;
+      }
+      table.heat {
+        border-collapse: separate;
+        border-spacing: 3px;
+        width: 100%;
+        min-width: 760px;
+      }
+      table.heat th,
+      table.heat td {
+        text-align: center;
+        font-size: 11px;
+      }
+      table.heat th {
+        color: var(--muted);
+        font-weight: 600;
+        padding: 4px 2px;
+        position: relative;
+      }
+      table.heat th.slot-hot {
+        color: var(--red);
+      }
+      table.heat th .tag {
+        display: inline-block;
+        margin-left: 2px;
+        font-size: 9px;
+        color: #fff;
+        background: var(--red);
+        border-radius: 4px;
+        padding: 0 3px;
+        vertical-align: middle;
+      }
+      table.heat td.zone {
+        text-align: left;
+        padding: 6px 10px;
+        white-space: nowrap;
+        font-weight: 600;
+        min-width: 96px;
+        color: var(--ink);
+      }
+      table.heat td.zone small {
+        display: block;
+        font-weight: 400;
+        color: var(--muted);
+        font-size: 10px;
+      }
+      .cell {
+        height: 40px;
+        border-radius: 6px;
+        position: relative;
+        cursor: default;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #1f2a37;
+        font-weight: 600;
+        transition: transform 0.08s;
+      }
+      .cell:hover {
+        transform: scale(1.06);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+        z-index: 2;
+      }
+      .cell.closed {
+        background: repeating-linear-gradient(
+          45deg,
+          #eef1f5,
+          #eef1f5 5px,
+          #e8ebf0 5px,
+          #e8ebf0 10px
+        );
+        color: transparent;
+      }
+      .cell .num {
+        font-size: 12px;
+      }
+      .cell .peak {
+        position: absolute;
+        top: 2px;
+        right: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--red);
+        box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.7);
+        animation: pulse 1.6s infinite;
+      }
+      .cell .full {
+        position: absolute;
+        bottom: 1px;
+        right: 3px;
+        font-size: 9px;
+        color: #b91c1c;
+        font-weight: 700;
+      }
+      .cell.hot {
+        box-shadow: inset 0 0 0 2px var(--red);
+      }
+      @keyframes pulse {
+        0% {
+          box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.6);
+        }
+        70% {
+          box-shadow: 0 0 0 6px rgba(229, 57, 53, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(229, 57, 53, 0);
+        }
+      }
+
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .legend .bar {
+        width: 180px;
+        height: 10px;
+        border-radius: 6px;
+        background: linear-gradient(
+          90deg,
+          hsl(140, 70%, 68%),
+          hsl(80, 70%, 62%),
+          hsl(45, 90%, 60%),
+          hsl(20, 90%, 58%),
+          hsl(0, 80%, 55%)
+        );
+      }
+      .legend .swatch {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .legend .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--red);
+      }
+      .legend .dashed {
+        width: 14px;
+        height: 10px;
+        border-radius: 3px;
+        box-shadow: inset 0 0 0 2px var(--red);
+        background: transparent;
+      }
+
+      table.data {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      table.data th,
+      table.data td {
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+      }
+      table.data th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      table.data tr:last-child td {
+        border-bottom: none;
+      }
+      .pill {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .pill.expand {
+        background: #fef2f2;
+        color: var(--red);
+      }
+      .pill.redirect {
+        background: #eff6ff;
+        color: var(--brand);
+      }
+      .pill.warn {
+        background: #fffbeb;
+        color: var(--amber);
+      }
+      .pill.ok {
+        background: #f0fdf4;
+        color: var(--green);
+      }
+      .rank-no {
+        display: inline-flex;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #eef2ff;
+        color: var(--brand);
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .rank-no.top {
+        background: var(--brand);
+        color: #fff;
+      }
+      .empty {
+        color: var(--muted);
+        padding: 18px;
+        text-align: center;
+        font-size: 13px;
+      }
+      .item {
+        padding: 10px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .item:last-child {
+        border-bottom: none;
+      }
+      .item .t {
+        font-weight: 600;
+      }
+      .item .d {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 3px;
+        line-height: 1.5;
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .tabs button {
+        border: none;
+        background: #f1f5f9;
+        color: var(--muted);
+      }
+      .tabs button.active {
+        background: var(--brand);
+        color: #fff;
+      }
+      .chip {
+        display: inline-block;
+        background: #f1f5f9;
+        color: #475569;
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-size: 11px;
+        margin-right: 4px;
+      }
+      a.refresh {
+        color: var(--brand);
+        cursor: pointer;
+        text-decoration: underline;
+        font-size: 12px;
+      }
+      .loading {
+        text-align: center;
+        color: var(--muted);
+        padding: 30px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="bar">
+        <div>
+          <h1>功能区占用运营视图</h1>
+          <div class="sub">
+            预约 · 签到 · 爽约 · 容量配置 · 功能区排行 ·
+            峰值预警，一张图看清直播室 / 培训室 / 托育角哪段时间最紧
+          </div>
+        </div>
+        <div class="controls">
+          <label>开始</label>
+          <input type="date" id="startDate" />
+          <label>结束</label>
+          <input type="date" id="endDate" />
+          <button class="ghost" data-range="7">近7天</button>
+          <button class="ghost" data-range="21">近21天</button>
+          <button class="ghost" data-range="30">近30天</button>
+          <button class="primary" id="btnQuery">查询</button>
+        </div>
+      </header>
+
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>
+            占用热力图
+            <span class="badge" id="heatModeBadge">功能区 × 时段</span>
+            <span class="count" id="heatPeriod"></span>
+          </h2>
+          <div class="tabs">
+            <button class="active" data-mode="zone">
+              按功能区 × 时段（看哪个时间最紧）
+            </button>
+            <button data-mode="date">按日期 × 时段（看哪天最忙）</button>
+          </div>
+          <div class="heat-wrap">
+            <table class="heat" id="heatTable"></table>
+          </div>
+          <div class="legend">
+            <span>低</span><span class="bar"></span><span>高 占用率</span>
+            <span class="swatch"><span class="dot"></span>峰值预警</span>
+            <span class="swatch"><span class="dashed"></span>爽约高时段</span>
+            <span class="swatch" style="color: #b91c1c; font-weight: 700"
+              >满</span
+            >长期爆满
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>峰值预警 <span class="count" id="peakCount"></span></h2>
+          <div id="peakList"></div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>功能区排行 <span class="badge">按预约量</span></h2>
+          <table class="data" id="rankTable">
+            <thead>
+              <tr>
+                <th>名次</th>
+                <th>功能区</th>
+                <th>类型</th>
+                <th>容量</th>
+                <th>预约</th>
+                <th>签到</th>
+                <th>爽约</th>
+                <th>爽约率</th>
+                <th>平均占用</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h2>
+            爽约高时段 <span class="badge">单独标出</span>
+            <span class="count" id="noShowCount"></span>
+          </h2>
+          <div id="noShowList"></div>
+        </div>
+      </div>
+
+      <div class="grid3">
+        <div class="card">
+          <h2>扩容 / 引导建议 <span class="count" id="sugCount"></span></h2>
+          <div id="sugList"></div>
+        </div>
+        <div class="card" style="grid-column: span 2">
+          <h2>容量配置</h2>
+          <table class="data" id="capTable">
+            <thead>
+              <tr>
+                <th>功能区</th>
+                <th>类型</th>
+                <th>总容量</th>
+                <th>优先名额</th>
+                <th>普通名额</th>
+                <th>开放时间</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const API = "/api/statistics/operations-view";
+      const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+      const TYPE_LABEL = {
+        activity: "活动",
+        training: "培训",
+        general: "通用",
+        service: "服务",
+        party: "党建",
+        course: "课程",
+      };
+
+      function fmtDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+      function addDays(d, n) {
+        const x = new Date(d);
+        x.setDate(x.getDate() + n);
+        return x;
+      }
+
+      function colorFor(o) {
+        if (o <= 0) return "#eef5ec";
+        const hue = 140 * (1 - Math.min(o, 1));
+        const light = 72 - Math.min(o, 1) * 18;
+        return `hsl(${hue}, 75%, ${light}%)`;
+      }
+      function pct(n) {
+        return (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, "") + "%";
+      }
+      function esc(s) {
+        return String(s).replace(
+          /[&<>"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+        );
+      }
+
+      let state = { data: null, mode: "zone" };
+
+      function setDefaults() {
+        document.getElementById("endDate").value = fmtDate(new Date());
+        document.getElementById("startDate").value = fmtDate(
+          addDays(new Date(), -20),
+        );
+      }
+
+      async function load() {
+        const start = document.getElementById("startDate").value;
+        const end = document.getElementById("endDate").value;
+        if (!start || !end) {
+          return;
+        }
+        const tbl = document.getElementById("heatTable");
+        tbl.innerHTML = `<tr><td class="loading">加载中…</td></tr>`;
+        try {
+          const res = await fetch(`${API}?startDate=${start}&endDate=${end}`);
+          const json = await res.json();
+          if (json.error) {
+            alert(json.error);
+            return;
+          }
+          state.data = json.data;
+          render();
+        } catch (e) {
+          alert("加载失败：" + e.message);
+        }
+      }
+
+      function render() {
+        const d = state.data;
+        renderKPI(d.summary);
+        document.getElementById("heatModeBadge").textContent =
+          state.mode === "zone" ? "功能区 × 时段" : "日期 × 时段";
+        document.getElementById("heatPeriod").textContent =
+          `${d.period.start} ~ ${d.period.end}（共${d.period.days}天）`;
+        renderHeat(d);
+        renderRank(d.zoneRanking);
+        renderPeak(d.peakWarnings);
+        renderNoShow(d.noShowHotspots, d.summary);
+        renderSug(d.suggestions);
+        renderCap(d.capacityConfig);
+      }
+
+      function renderKPI(s) {
+        const items = [
+          {
+            label: "总预约",
+            value: s.totalBookings,
+            cls: "",
+            hint: "区间内非取消预约",
+          },
+          {
+            label: "签到数",
+            value: s.totalCheckins,
+            cls: "green",
+            hint: "签到+已完成",
+          },
+          {
+            label: "爽约数",
+            value: s.totalMissed,
+            cls: "red",
+            hint: "未签到被记爽约",
+          },
+          {
+            label: "整体爽约率",
+            value: pct(s.missedRate),
+            cls:
+              s.missedRate >= 20
+                ? "red"
+                : s.missedRate >= 10
+                  ? "amber"
+                  : "green",
+            hint: "爽约/(签到+爽约)",
+          },
+          {
+            label: "峰值预警",
+            value: s.peakWarningCount,
+            cls: s.peakWarningCount > 0 ? "red" : "",
+            hint: "趋紧/爆满时段数",
+          },
+          {
+            label: "爽约高时段",
+            value: s.noShowHotspotCount,
+            cls: s.noShowHotspotCount > 0 ? "amber" : "",
+            hint: "爽约率≥20%且≥2次",
+          },
+        ];
+        document.getElementById("kpiGrid").innerHTML = items
+          .map(
+            (k) => `
+    <div class="kpi ${k.cls}">
+      <div class="label">${k.label}</div>
+      <div class="value">${k.value}</div>
+      <div class="hint">${k.hint}</div>
+    </div>`,
+          )
+          .join("");
+      }
+
+      function hotSlotsSet(noShow) {
+        const set = new Set();
+        noShow.forEach((s) => set.add(s.slot));
+        return set;
+      }
+
+      function renderHeat(d) {
+        const tbl = document.getElementById("heatTable");
+        const slots = d.slots;
+        const hot = hotSlotsSet(d.noShowHotspots);
+        let head = `<tr><th></th>`;
+        for (const s of slots) {
+          head += `<th class="${hot.has(s.hour) ? "slot-hot" : ""}">${s.label}${hot.has(s.hour) ? '<span class="tag">爽</span>' : ""}</th>`;
+        }
+        head += `</tr>`;
+
+        let rows = "";
+        if (state.mode === "zone") {
+          for (const z of d.heatmap.zoneRows) {
+            rows += `<tr><td class="zone">${esc(z.zoneName)}<small>${esc(z.openStart)}-${esc(z.openEnd)} · 容量${z.capacity}</small></td>`;
+            for (const c of z.cells) {
+              rows += renderCell(c, z);
+            }
+            rows += `</tr>`;
+          }
+        } else {
+          for (const r of d.heatmap.dateRows) {
+            const wd = WEEK[r.weekday];
+            rows += `<tr><td class="zone">${r.date.slice(5)}<small>周${wd}</small></td>`;
+            for (const c of r.cells) {
+              rows += renderCellDate(c, hot);
+            }
+            rows += `</tr>`;
+          }
+        }
+        tbl.innerHTML = head + rows;
+      }
+
+      function renderCell(c, z) {
+        if (!c.isOpen) {
+          return `<td><div class="cell closed" title="${esc(z.zoneName)} ${c.label} 非开放时段"></div></td>`;
+        }
+        const occ = c.avgOccupancy;
+        const title = `${esc(z.zoneName)} ${c.label}\n占用率：${pct(occ * 100)}\n预约：${c.bookings} / 签到：${c.checkins} / 爽约：${c.missed}（爽约率 ${c.missedRate}%）\n满员天数：${c.fullDays}/${c.daysWithData || 0}天`;
+        const peakDot = c.peak ? `<span class="peak"></span>` : "";
+        const fullBadge = c.chronicFull ? `<span class="full">满</span>` : "";
+        const hotCls = c.noShowHot ? " hot" : "";
+        return `<td><div class="cell${hotCls}" style="background:${colorFor(occ)}" title="${esc(title)}">
+    <span class="num">${c.bookings}</span>${peakDot}${fullBadge}
+  </div></td>`;
+      }
+
+      function renderCellDate(c, hot) {
+        const occ = c.occupancy;
+        const title = `${c.label}\n占用率：${pct(occ * 100)}\n预约：${c.bookings} / 签到：${c.checkins} / 爽约：${c.missed}`;
+        const hotCls = hot.has(c.slot) && c.missed > 0 ? " hot" : "";
+        return `<td><div class="cell${hotCls}" style="background:${colorFor(occ)}" title="${esc(title)}">
+    <span class="num">${c.bookings}</span>
+  </div></td>`;
+      }
+
+      function renderRank(rank) {
+        const tb = document.querySelector("#rankTable tbody");
+        if (!rank.length) {
+          tb.innerHTML = `<tr><td colspan="9" class="empty">暂无数据</td></tr>`;
+          return;
+        }
+        tb.innerHTML = rank
+          .map((r) => {
+            const missCls =
+              r.missedRate >= 20
+                ? "expand"
+                : r.missedRate >= 10
+                  ? "warn"
+                  : "ok";
+            return `<tr>
+      <td><span class="rank-no ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
+      <td>${esc(r.zoneName)}</td>
+      <td><span class="chip">${esc(TYPE_LABEL[r.type] || r.type)}</span></td>
+      <td>${r.capacity}</td>
+      <td>${r.bookings}</td>
+      <td>${r.checkins}</td>
+      <td>${r.missed}</td>
+      <td><span class="pill ${missCls}">${r.missedRate}%</span></td>
+      <td><span class="pill ${r.avgUtilization >= 80 ? "expand" : r.avgUtilization >= 50 ? "warn" : "ok"}">${r.avgUtilization}%</span></td>
+    </tr>`;
+          })
+          .join("");
+      }
+
+      function renderPeak(peaks) {
+        document.getElementById("peakCount").textContent = peaks.length
+          ? `${peaks.length} 项`
+          : "";
+        const el = document.getElementById("peakList");
+        if (!peaks.length) {
+          el.innerHTML = `<div class="empty">区间内暂无趋紧/爆满时段</div>`;
+          return;
+        }
+        el.innerHTML = peaks
+          .slice(0, 12)
+          .map(
+            (p) => `
+    <div class="item">
+      <div class="t">${esc(p.zoneName)} · ${p.slotLabel}
+        ${p.chronicFull ? `<span class="pill expand">长期爆满</span>` : `<span class="pill warn">趋紧</span>`}
+      </div>
+      <div class="d">平均占用 ${pct(p.avgOccupancy * 100)} · 满员 ${p.fullDays}/${p.days} 天（${pct(p.fullDayRatio * 100)}）· 预约 ${p.bookings} 爽约 ${p.missed} · 容量 ${p.capacity}</div>
+    </div>`,
+          )
+          .join("");
+      }
+
+      function renderNoShow(list, s) {
+        document.getElementById("noShowCount").textContent =
+          s.noShowHotspotCount ? `${s.noShowHotspotCount} 处` : "";
+        const el = document.getElementById("noShowList");
+        if (!list.length) {
+          el.innerHTML = `<div class="empty">区间内无爽约率≥20%且≥2次的时段</div>`;
+          return;
+        }
+        el.innerHTML = list
+          .map(
+            (x) => `
+    <div class="item">
+      <div class="t">${esc(x.zoneName)} · ${x.slotLabel} 时段 <span class="pill expand">爽约率 ${x.missedRate}%</span></div>
+      <div class="d">爽约 ${x.missed} 次 / 应到 ${x.arrived + x.missed} 次 · 建议核对预约确认与提醒是否到位</div>
+    </div>`,
+          )
+          .join("");
+      }
+
+      function renderSug(list) {
+        document.getElementById("sugCount").textContent = list.length
+          ? `${list.length} 条`
+          : "";
+        const el = document.getElementById("sugList");
+        if (!list.length) {
+          el.innerHTML = `<div class="empty">暂无扩容/引导建议</div>`;
+          return;
+        }
+        el.innerHTML = list
+          .map(
+            (s) => `
+    <div class="item">
+      <div class="t">${esc(s.zoneName)} · ${s.slotLabel}
+        <span class="pill ${s.action === "redirect" ? "redirect" : "expand"}">${s.action === "redirect" ? "引导分流" : "扩容"}</span>
+        ${s.chronicFull ? `<span class="pill expand">长期爆满</span>` : ""}
+      </div>
+      <div class="d">${esc(s.recommendation)}</div>
+    </div>`,
+          )
+          .join("");
+      }
+
+      function renderCap(caps) {
+        const tb = document.querySelector("#capTable tbody");
+        tb.innerHTML = caps
+          .map(
+            (c) => `
+    <tr>
+      <td>${esc(c.name)}</td>
+      <td><span class="chip">${esc(TYPE_LABEL[c.type] || c.type)}</span></td>
+      <td>${c.capacity}</td>
+      <td>${c.prioritySlots}</td>
+      <td>${c.regularSlots}</td>
+      <td>${c.openStart} - ${c.openEnd}</td>
+      <td><span class="pill ok">启用</span></td>
+    </tr>`,
+          )
+          .join("");
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        setDefaults();
+        document.getElementById("btnQuery").addEventListener("click", load);
+        document.querySelectorAll("[data-range]").forEach((b) => {
+          b.addEventListener("click", () => {
+            document.getElementById("endDate").value = fmtDate(new Date());
+            document.getElementById("startDate").value = fmtDate(
+              addDays(new Date(), -parseInt(b.dataset.range) + 1),
+            );
+            load();
+          });
+        });
+        document.querySelectorAll(".tabs button").forEach((b) => {
+          b.addEventListener("click", () => {
+            document
+              .querySelectorAll(".tabs button")
+              .forEach((x) => x.classList.remove("active"));
+            b.classList.add("active");
+            state.mode = b.dataset.mode;
+            if (state.data) render();
+          });
+        });
+        load();
+      });
+    </script>
+  </body>
+</html>
