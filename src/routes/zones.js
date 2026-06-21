@@ -4,9 +4,10 @@ const zoneService = require("../services/zoneService");
 
 router.get("/", (req, res) => {
   try {
-    const { isActive } = req.query;
+    const { isActive, type } = req.query;
     const zones = zoneService.listZones({
       isActive: isActive !== undefined ? isActive === "true" : undefined,
+      type,
     });
     res.json({ data: zones });
   } catch (err) {
@@ -26,11 +27,22 @@ router.get("/:id", (req, res) => {
 
 router.post("/", (req, res) => {
   try {
-    const { name, description, capacity, openStart, openEnd } = req.body;
-    const zone = zoneService.createZone({
+    const {
       name,
+      type,
       description,
       capacity,
+      prioritySlots,
+      openStart,
+      openEnd,
+    } = req.body;
+    const zone = zoneService.createZone({
+      name,
+      type,
+      description,
+      capacity,
+      prioritySlots:
+        prioritySlots !== undefined ? parseInt(prioritySlots) : undefined,
       openStart,
       openEnd,
     });
@@ -42,12 +54,23 @@ router.post("/", (req, res) => {
 
 router.put("/:id", (req, res) => {
   try {
-    const { name, description, capacity, openStart, openEnd, isActive } =
-      req.body;
-    const zone = zoneService.updateZone(parseInt(req.params.id), {
+    const {
       name,
+      type,
       description,
       capacity,
+      prioritySlots,
+      openStart,
+      openEnd,
+      isActive,
+    } = req.body;
+    const zone = zoneService.updateZone(parseInt(req.params.id), {
+      name,
+      type,
+      description,
+      capacity: capacity !== undefined ? parseInt(capacity) : undefined,
+      prioritySlots:
+        prioritySlots !== undefined ? parseInt(prioritySlots) : undefined,
       openStart,
       openEnd,
       isActive,

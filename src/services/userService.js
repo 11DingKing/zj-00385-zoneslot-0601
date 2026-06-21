@@ -1,11 +1,15 @@
 const db = require("../db");
 
-function listUsers({ role, page = 1, pageSize = 20 } = {}) {
+function listUsers({ role, isPriority, page = 1, pageSize = 20 } = {}) {
   let sql = "SELECT * FROM users WHERE 1=1";
   const params = [];
   if (role) {
     sql += " AND role = ?";
     params.push(role);
+  }
+  if (isPriority !== undefined) {
+    sql += " AND is_priority = ?";
+    params.push(isPriority ? 1 : 0);
   }
 
   const countSql = sql.replace("SELECT *", "SELECT COUNT(*) as total");
@@ -34,7 +38,10 @@ function createUser({ name, phone, role }) {
   return getUserById(result.lastInsertRowid);
 }
 
-function updateUser(id, { name, phone, role, isBlocked }) {
+function updateUser(
+  id,
+  { name, phone, role, isBlocked, isPriority, priorityType },
+) {
   const user = getUserById(id);
   if (!user) throw new Error("用户不存在");
 
@@ -56,6 +63,14 @@ function updateUser(id, { name, phone, role, isBlocked }) {
   if (isBlocked !== undefined) {
     updates.push("is_blocked = ?");
     params.push(isBlocked ? 1 : 0);
+  }
+  if (isPriority !== undefined) {
+    updates.push("is_priority = ?");
+    params.push(isPriority ? 1 : 0);
+  }
+  if (priorityType !== undefined) {
+    updates.push("priority_type = ?");
+    params.push(priorityType || null);
   }
 
   if (updates.length === 0) return user;

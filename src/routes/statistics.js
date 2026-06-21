@@ -59,4 +59,43 @@ router.get("/missed-rate", (req, res) => {
   }
 });
 
+router.get("/dashboard/advanced", (req, res) => {
+  try {
+    const stats = statisticsService.getAdvancedDashboardStats();
+    res.json({ data: stats });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get("/recurring-slots", (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const stats = statisticsService.getRecurringSlotsStats(startDate, endDate);
+    res.json({ data: stats });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get("/waitlist", (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const stats = statisticsService.getWaitlistStats(startDate, endDate);
+    res.json({ data: stats });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get("/priority-slots", (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const stats = statisticsService.getPrioritySlotsStats(startDate, endDate);
+    res.json({ data: stats });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 module.exports = router;

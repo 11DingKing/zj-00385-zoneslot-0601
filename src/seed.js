@@ -4,47 +4,69 @@ const db = require("./db");
 const zones = [
   {
     name: "党员活动室",
+    type: "activity",
     description: "用于党员学习、组织生活、党建活动等",
     capacity: 30,
+    prioritySlots: 5,
     openStart: "08:00",
     openEnd: "20:00",
   },
   {
     name: "技能培训室",
+    type: "training",
     description: "家政技能培训、职业技能提升、讲座等",
     capacity: 20,
+    prioritySlots: 3,
     openStart: "09:00",
     openEnd: "21:00",
   },
   {
     name: "直播室",
+    type: "general",
     description: "网络直播、短视频录制、线上推广",
     capacity: 1,
+    prioritySlots: 0,
     openStart: "08:00",
     openEnd: "22:00",
   },
   {
     name: "暖心权益服务中心",
+    type: "service",
     description: "权益咨询、心理疏导、帮扶服务",
     capacity: 5,
+    prioritySlots: 2,
     openStart: "09:00",
     openEnd: "18:00",
   },
   {
     name: "匠心托育角",
+    type: "activity",
     description: "员工子女临时托育、亲子活动",
     capacity: 8,
+    prioritySlots: 2,
     openStart: "08:00",
     openEnd: "18:00",
   },
 ];
 
 const users = [
-  { name: "张阿姨", phone: "13800000001", role: "staff" },
-  { name: "李姐", phone: "13800000002", role: "staff" },
-  { name: "王师傅", phone: "13800000003", role: "staff" },
-  { name: "赵大姐", phone: "13800000004", role: "staff" },
-  { name: "陈运营", phone: "13900000001", role: "admin" },
+  { name: "张阿姨", phone: "13800000001", role: "staff", isPriority: 0 },
+  {
+    name: "李姐",
+    phone: "13800000002",
+    role: "staff",
+    isPriority: 1,
+    priorityType: "特殊关爱对象",
+  },
+  { name: "王师傅", phone: "13800000003", role: "staff", isPriority: 0 },
+  {
+    name: "赵大姐",
+    phone: "13800000004",
+    role: "staff",
+    isPriority: 1,
+    priorityType: "培训班学员",
+  },
+  { name: "陈运营", phone: "13900000001", role: "admin", isPriority: 0 },
 ];
 
 function seed() {
@@ -60,33 +82,43 @@ function seed() {
   }
 
   const insertZone = db.prepare(`
-    INSERT INTO zones (name, description, capacity, open_start, open_end)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO zones (name, type, description, capacity, priority_slots, open_start, open_end)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
   const zoneIds = [];
   for (const z of zones) {
     const r = insertZone.run(
       z.name,
+      z.type,
       z.description,
       z.capacity,
+      z.prioritySlots,
       z.openStart,
       z.openEnd,
     );
     zoneIds.push(r.lastInsertRowid);
-    console.log(`创建功能区：${z.name}`);
+    console.log(
+      `创建功能区：${z.name}（类型：${z.type}，容量：${z.capacity}，优先名额：${z.prioritySlots}）`,
+    );
   }
 
   const insertUser = db.prepare(`
-    INSERT INTO users (name, phone, role) VALUES (?, ?, ?)
+    INSERT INTO users (name, phone, role, is_priority, priority_type) VALUES (?, ?, ?, ?, ?)
   `);
 
   const userIds = [];
   for (const u of users) {
-    const r = insertUser.run(u.name, u.phone, u.role);
+    const r = insertUser.run(
+      u.name,
+      u.phone,
+      u.role,
+      u.isPriority || 0,
+      u.priorityType || null,
+    );
     userIds.push(r.lastInsertRowid);
     console.log(
-      `创建用户：${u.name}（${u.role === "admin" ? "运营" : "家政人员"}）`,
+      `创建用户：${u.name}（${u.role === "admin" ? "运营" : "家政人员"}${u.isPriority ? `，${u.priorityType}` : ""}）`,
     );
   }
 

@@ -1,5 +1,7 @@
 const dayjs = require("dayjs");
 const db = require("../db");
+const recurringSlotService = require("./recurringSlotService");
+const waitlistService = require("./waitlistService");
 
 const BOOKING_STATUS = {
   PENDING: "pending",
@@ -7,9 +9,11 @@ const BOOKING_STATUS = {
   COMPLETED: "completed",
   CANCELLED: "cancelled",
   MISSED: "missed",
+  BLOCKED: "blocked",
 };
 
 const MAX_MISSED_COUNT = 3;
+const CONFIRM_REMINDER_HOURS = 2;
 
 function isTimeOverlap(start1, end1, start2, end2) {
   return (
@@ -23,6 +27,80 @@ function isWithinOpenHours(openStart, openEnd, bookingStart, bookingEnd) {
   const os = dayjs(bs.format("YYYY-MM-DD") + " " + openStart);
   const oe = dayjs(bs.format("YYYY-MM-DD") + " " + openEnd);
   return !bs.isBefore(os) && !be.isAfter(oe);
+}
+
+function checkRecurringSlotConflictForBooking(zoneId, startTime, endTime) {
+  const blockedSlots = recurringSlotService.getBlockedSlotsForZone(
+    zoneId,
+    startTime,
+  );
+  for (const slot of blockedSlots) {
+    if (
+      isTimeOverlap(startTime, endTime, slot.startDateTime, slot.endDateTime)
+    ) {
+      return {
+        conflict: true,
+        slot: slot,
+        message: `该时段已被周期预约"${slot.name}"占用（${slot.start_time}-${slot.end_time}）`,
+      };
+    }
+  }
+  return { conflict: false };
+}
+
+function getPriorityBookingsCount(
+  zoneId,
+  startTime,
+  endTime,
+  excludeBookingId = null,
+) {
+  const rows = db
+    .prepare(
+      `
+    SELECT COUNT(*) as cnt
+    FROM bookings
+    WHERE zone_id = ?
+      AND status IN ('pending', 'checked_in')
+      AND is_priority = 1
+      AND start_time < ?
+      AND end_time > ?
+      ${excludeBookingId ? "AND id != ?" : ""}
+  `,
+    )
+    .get(
+      excludeBookingId
+        ? [zoneId, endTime, startTime, excludeBookingId]
+        : [zoneId, endTime, startTime],
+    );
+  return rows.cnt;
+}
+
+function getAvailableSlotsInfo(zoneId, startTime, endTime) {
+  const zone = db.prepare("SELECT * FROM zones WHERE id = ?").get(zoneId);
+  if (!zone) throw new Error("功能区不存在");
+
+  const totalCapacity = zone.capacity;
+  const prioritySlots = zone.priority_slots || 0;
+  const regularSlots = totalCapacity - prioritySlots;
+
+  const activeCount = getActiveBookingsCount(zoneId, startTime, endTime);
+  const priorityCount = getPriorityBookingsCount(zoneId, startTime, endTime);
+  const regularCount = activeCount - priorityCount;
+
+  const regularAvailable = regularSlots - regularCount;
+  const priorityAvailable = prioritySlots - priorityCount;
+
+  return {
+    totalCapacity,
+    prioritySlots,
+    regularSlots,
+    activeCount,
+    priorityCount,
+    regularCount,
+    regularAvailable,
+    priorityAvailable,
+    totalAvailable: regularAvailable + priorityAvailable,
+  };
 }
 
 function getActiveBookingsCount(
@@ -102,7 +180,14 @@ function checkUserCheckinEligibility(userId) {
   return user;
 }
 
-function createBooking({ zoneId, userId, startTime, endTime, remark }) {
+function createBooking({
+  zoneId,
+  userId,
+  startTime,
+  endTime,
+  remark,
+  useWaitlist = true,
+}) {
   const zone = db
     .prepare("SELECT * FROM zones WHERE id = ? AND is_active = 1")
     .get(zoneId);
@@ -121,6 +206,15 @@ function createBooking({ zoneId, userId, startTime, endTime, remark }) {
     );
   }
 
+  const recurringConflict = checkRecurringSlotConflictForBooking(
+    zoneId,
+    startTime,
+    endTime,
+  );
+  if (recurringConflict.conflict) {
+    throw new Error(recurringConflict.message);
+  }
+
   checkUserMissedLimit(userId);
 
   const userConflict = getUserActiveBookingsAtTime(userId, startTime, endTime);
@@ -130,18 +224,51 @@ function createBooking({ zoneId, userId, startTime, endTime, remark }) {
     );
   }
 
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+  const isPriorityUser = user.is_priority === 1;
+
   db.exec("BEGIN IMMEDIATE");
   try {
-    const currentCount = getActiveBookingsCount(zoneId, startTime, endTime);
-    if (currentCount >= zone.capacity) {
-      throw new Error("该时段容量已满，请选择其他时段");
+    const slotsInfo = getAvailableSlotsInfo(zoneId, startTime, endTime);
+
+    let canBook = false;
+    let usePrioritySlot = false;
+
+    if (isPriorityUser && slotsInfo.priorityAvailable > 0) {
+      canBook = true;
+      usePrioritySlot = true;
+    } else if (slotsInfo.regularAvailable > 0) {
+      canBook = true;
+      usePrioritySlot = false;
+    } else if (isPriorityUser && slotsInfo.totalAvailable > 0) {
+      canBook = true;
+      usePrioritySlot = false;
+    }
+
+    if (!canBook) {
+      db.exec("ROLLBACK");
+      if (useWaitlist) {
+        const waitlistItem = waitlistService.addToWaitlist({
+          zoneId,
+          userId,
+          startTime,
+          endTime,
+          isPriority: isPriorityUser,
+          remark,
+        });
+        waitlistItem.type = "waitlist";
+        waitlistItem.message = `该时段已满，已加入候补队列，当前位置：${waitlistItem.is_priority ? "优先候补" : `第${waitlistItem.position}位`}`;
+        return waitlistItem;
+      } else {
+        throw new Error("该时段容量已满，请选择其他时段或加入候补");
+      }
     }
 
     const result = db
       .prepare(
         `
-      INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, remark)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO bookings (zone_id, user_id, start_time, end_time, status, is_priority, remark)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `,
       )
       .run(
@@ -150,15 +277,136 @@ function createBooking({ zoneId, userId, startTime, endTime, remark }) {
         startTime,
         endTime,
         BOOKING_STATUS.PENDING,
+        usePrioritySlot ? 1 : 0,
         remark || null,
       );
 
     db.exec("COMMIT");
-    return getBookingById(result.lastInsertRowid);
+    const booking = getBookingById(result.lastInsertRowid);
+    booking.type = "booking";
+    booking.message = usePrioritySlot ? "已使用优先名额预约成功" : "预约成功";
+    return booking;
   } catch (e) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch (_) {}
     throw e;
   }
+}
+
+function confirmBooking(id, userId) {
+  const booking = getBookingById(id);
+  if (!booking) throw new Error("预约不存在");
+  if (booking.status !== BOOKING_STATUS.PENDING) {
+    throw new Error("只有待签到的预约可以确认");
+  }
+  if (booking.user_id !== userId) {
+    const user = db.prepare("SELECT role FROM users WHERE id = ?").get(userId);
+    if (!user || user.role !== "admin") {
+      throw new Error("无权确认他人预约");
+    }
+  }
+
+  db.prepare(
+    `
+    UPDATE bookings SET confirmed_at = datetime('now', 'localtime'), updated_at = datetime('now', 'localtime')
+    WHERE id = ?
+  `,
+  ).run(id);
+
+  return getBookingById(id);
+}
+
+function sendConfirmationReminders() {
+  const now = dayjs();
+  const reminderCutoff = now
+    .add(CONFIRM_REMINDER_HOURS, "hour")
+    .format("YYYY-MM-DD HH:mm:ss");
+  const alreadyReminded = now.format("YYYY-MM-DD HH:mm:ss");
+
+  const pendingBookings = db
+    .prepare(
+      `
+    SELECT b.*, z.name as zone_name, u.name as user_name, u.phone as user_phone
+    FROM bookings b
+    JOIN zones z ON b.zone_id = z.id
+    JOIN users u ON b.user_id = u.id
+    WHERE b.status = 'pending'
+      AND b.confirmed_at IS NULL
+      AND b.reminder_sent = 0
+      AND datetime(b.start_time) <= datetime(?)
+      AND datetime(b.start_time) > datetime(?)
+  `,
+    )
+    .all(reminderCutoff, alreadyReminded);
+
+  const stmt = db.prepare(`
+    UPDATE bookings SET reminder_sent = 1, updated_at = datetime('now', 'localtime')
+    WHERE id = ?
+  `);
+
+  const tx = db.transaction((bookings) => {
+    for (const b of bookings) {
+      stmt.run(b.id);
+    }
+    return bookings.length;
+  });
+
+  const count = tx(pendingBookings);
+
+  return {
+    reminded: count,
+    bookings: pendingBookings.map((b) => ({
+      id: b.id,
+      userId: b.user_id,
+      userName: b.user_name,
+      userPhone: b.user_phone,
+      zoneName: b.zone_name,
+      startTime: b.start_time,
+      message: `请确认您的${b.zone_name}预约（${dayjs(b.start_time).format("MM-DD HH:mm")}），未确认将在开始前30分钟自动取消并释放给候补`,
+    })),
+  };
+}
+
+function cancelUnconfirmedBookings() {
+  const now = dayjs();
+  const cutoff = now.add(30, "minute").format("YYYY-MM-DD HH:mm:ss");
+
+  const unconfirmedBookings = db
+    .prepare(
+      `
+    SELECT * FROM bookings
+    WHERE status = 'pending'
+      AND confirmed_at IS NULL
+      AND datetime(start_time) <= datetime(?)
+  `,
+    )
+    .all(cutoff);
+
+  const cancelledIds = [];
+  for (const booking of unconfirmedBookings) {
+    db.prepare(
+      `
+      UPDATE bookings SET status = ?, updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `,
+    ).run(BOOKING_STATUS.CANCELLED, booking.id);
+    cancelledIds.push(booking.id);
+
+    waitlistService.promoteFromWaitlist(
+      booking.zone_id,
+      booking.start_time,
+      booking.end_time,
+      booking.recurring_slot_id,
+      1,
+    );
+  }
+
+  return {
+    cancelled: cancelledIds.length,
+    ids: cancelledIds,
+    message: `已自动取消 ${cancelledIds.length} 个未确认的预约`,
+  };
 }
 
 function getBookingById(id) {
@@ -227,8 +475,11 @@ function listBookings({
 function cancelBooking(id, userId) {
   const booking = getBookingById(id);
   if (!booking) throw new Error("预约不存在");
-  if (booking.status !== BOOKING_STATUS.PENDING) {
-    throw new Error("只有待签到的预约可以取消");
+  if (
+    booking.status !== BOOKING_STATUS.PENDING &&
+    booking.status !== BOOKING_STATUS.BLOCKED
+  ) {
+    throw new Error("只有待签到或被占用的预约可以取消");
   }
   if (booking.user_id !== userId) {
     const user = db.prepare("SELECT role FROM users WHERE id = ?").get(userId);
@@ -243,7 +494,21 @@ function cancelBooking(id, userId) {
   `,
   ).run(BOOKING_STATUS.CANCELLED, id);
 
-  return getBookingById(id);
+  if (booking.status !== BOOKING_STATUS.BLOCKED) {
+    const waitlistResult = waitlistService.promoteFromWaitlist(
+      booking.zone_id,
+      booking.start_time,
+      booking.end_time,
+      booking.recurring_slot_id,
+      1,
+    );
+    return {
+      booking: getBookingById(id),
+      waitlist: waitlistResult,
+    };
+  }
+
+  return { booking: getBookingById(id) };
 }
 
 function checkinBooking(id) {
@@ -359,14 +624,21 @@ function completeCheckedInBookings() {
 module.exports = {
   BOOKING_STATUS,
   MAX_MISSED_COUNT,
+  CONFIRM_REMINDER_HOURS,
   createBooking,
+  confirmBooking,
   getBookingById,
   listBookings,
   cancelBooking,
   checkinBooking,
   processMissedBookings,
   completeCheckedInBookings,
+  sendConfirmationReminders,
+  cancelUnconfirmedBookings,
   getActiveBookingsCount,
+  getPriorityBookingsCount,
+  getAvailableSlotsInfo,
+  checkRecurringSlotConflictForBooking,
   isTimeOverlap,
   checkUserMissedLimit,
   checkUserCheckinEligibility,

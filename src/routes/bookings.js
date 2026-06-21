@@ -80,4 +80,55 @@ router.post("/process-missed", (req, res) => {
   }
 });
 
+router.post("/:id/confirm", (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: "缺少 userId" });
+
+    const booking = bookingService.confirmBooking(
+      parseInt(req.params.id),
+      parseInt(userId),
+    );
+    res.json({ data: booking });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get("/slots/available", (req, res) => {
+  try {
+    const { zoneId, startTime, endTime } = req.query;
+    if (!zoneId || !startTime || !endTime) {
+      return res.status(400).json({ error: "缺少必要参数" });
+    }
+
+    const info = bookingService.getAvailableSlotsInfo(
+      parseInt(zoneId),
+      startTime,
+      endTime,
+    );
+    res.json({ data: info });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post("/send-reminders", (req, res) => {
+  try {
+    const result = bookingService.sendConfirmationReminders();
+    res.json({ data: result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post("/cancel-unconfirmed", (req, res) => {
+  try {
+    const result = bookingService.cancelUnconfirmedBookings();
+    res.json({ data: result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 module.exports = router;

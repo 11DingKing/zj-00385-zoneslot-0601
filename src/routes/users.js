@@ -4,9 +4,10 @@ const userService = require("../services/userService");
 
 router.get("/", (req, res) => {
   try {
-    const { role, page, pageSize } = req.query;
+    const { role, isPriority, page, pageSize } = req.query;
     const result = userService.listUsers({
       role,
+      isPriority: isPriority !== undefined ? isPriority === "true" : undefined,
       page: page ? parseInt(page) : 1,
       pageSize: pageSize ? parseInt(pageSize) : 20,
     });
@@ -38,12 +39,14 @@ router.post("/", (req, res) => {
 
 router.put("/:id", (req, res) => {
   try {
-    const { name, phone, role, isBlocked } = req.body;
+    const { name, phone, role, isBlocked, isPriority, priorityType } = req.body;
     const user = userService.updateUser(parseInt(req.params.id), {
       name,
       phone,
       role,
       isBlocked,
+      isPriority: isPriority !== undefined ? isPriority : undefined,
+      priorityType,
     });
     res.json({ data: user });
   } catch (err) {

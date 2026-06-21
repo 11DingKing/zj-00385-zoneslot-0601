@@ -233,10 +233,290 @@ function getDashboardStats() {
   };
 }
 
+function getRecurringSlotsStats(startDate, endDate) {
+  const start = dayjs(
+    startDate || dayjs().subtract(30, "day").format("YYYY-MM-DD"),
+  );
+  const end = dayjs(endDate || dayjs().format("YYYY-MM-DD"));
+
+  const slots = db
+    .prepare(
+      `
+    SELECT rs.*, z.name as zone_name
+    FROM recurring_slots rs
+    JOIN zones z ON rs.zone_id = z.id
+    WHERE date(rs.start_date) <= date(?)
+      AND date(rs.end_date) >= date(?)
+    ORDER BY rs.created_at DESC
+  `,
+    )
+    .all(end.format("YYYY-MM-DD"), start.format("YYYY-MM-DD"));
+
+  const byType = {};
+  const byZone = {};
+  let totalActiveSlots = 0;
+  let totalBookingsFromSlots = 0;
+
+  for (const slot of slots) {
+    if (slot.status === "active") totalActiveSlots++;
+
+    byType[slot.type] = byType[slot.type] || { count: 0, slots: [] };
+    byType[slot.type].count++;
+    byType[slot.type].slots.push({
+      id: slot.id,
+      name: slot.name,
+      zoneName: slot.zone_name,
+      dayOfWeek: slot.day_of_week,
+      startTime: slot.start_time,
+      endTime: slot.end_time,
+    });
+
+    byZone[slot.zone_id] = byZone[slot.zone_id] || {
+      zoneName: slot.zone_name,
+      count: 0,
+    };
+    byZone[slot.zone_id].count++;
+
+    const slotBookings = db
+      .prepare(
+        `
+      SELECT COUNT(*) as cnt FROM bookings
+      WHERE recurring_slot_id = ?
+        AND date(start_time) >= date(?)
+        AND date(start_time) <= date(?)
+        AND status != 'cancelled'
+    `,
+      )
+      .get(slot.id, start.format("YYYY-MM-DD"), end.format("YYYY-MM-DD"));
+    totalBookingsFromSlots += slotBookings.cnt;
+  }
+
+  return {
+    period: {
+      start: start.format("YYYY-MM-DD"),
+      end: end.format("YYYY-MM-DD"),
+    },
+    totalSlots: slots.length,
+    activeSlots: totalActiveSlots,
+    totalBookingsFromSlots,
+    byType,
+    byZone,
+  };
+}
+
+function getWaitlistStats(startDate, endDate) {
+  const start = dayjs(
+    startDate || dayjs().subtract(30, "day").format("YYYY-MM-DD"),
+  );
+  const end = dayjs(endDate || dayjs().format("YYYY-MM-DD"));
+
+  const sql = `
+    SELECT w.*, z.name as zone_name
+    FROM booking_waitlist w
+    JOIN zones z ON w.zone_id = z.id
+    WHERE date(w.created_at) >= date(?)
+      AND date(w.created_at) <= date(?)
+  `;
+  const items = db
+    .prepare(sql)
+    .all(start.format("YYYY-MM-DD"), end.format("YYYY-MM-DD"));
+
+  const stats = {
+    period: {
+      start: start.format("YYYY-MM-DD"),
+      end: end.format("YYYY-MM-DD"),
+    },
+    total: items.length,
+    waiting: 0,
+    notified: 0,
+    converted: 0,
+    expired: 0,
+    cancelled: 0,
+    priority: 0,
+    regular: 0,
+    byZone: {},
+    avgWaitTimeMinutes: 0,
+    conversionRate: 0,
+  };
+
+  let totalWaitMinutes = 0;
+  let convertedCount = 0;
+
+  for (const item of items) {
+    stats[item.status] = (stats[item.status] || 0) + 1;
+    if (item.is_priority) stats.priority++;
+    else stats.regular++;
+
+    stats.byZone[item.zone_id] = stats.byZone[item.zone_id] || {
+      zoneName: item.zone_name,
+      total: 0,
+      converted: 0,
+    };
+    stats.byZone[item.zone_id].total++;
+
+    if (item.status === "converted") {
+      stats.byZone[item.zone_id].converted++;
+      convertedCount++;
+      if (item.notified_at && item.updated_at) {
+        totalWaitMinutes += dayjs(item.updated_at).diff(
+          dayjs(item.notified_at),
+          "minute",
+        );
+      }
+    }
+  }
+
+  if (convertedCount > 0) {
+    stats.avgWaitTimeMinutes = Math.round(totalWaitMinutes / convertedCount);
+  }
+  if (items.length > 0) {
+    stats.conversionRate = parseFloat(
+      ((convertedCount / items.length) * 100).toFixed(2),
+    );
+  }
+
+  return stats;
+}
+
+function getPrioritySlotsStats(startDate, endDate) {
+  const start = dayjs(
+    startDate || dayjs().subtract(30, "day").format("YYYY-MM-DD"),
+  );
+  const end = dayjs(endDate || dayjs().format("YYYY-MM-DD"));
+
+  const priorityUsers = db
+    .prepare("SELECT COUNT(*) as cnt FROM users WHERE is_priority = 1")
+    .get().cnt;
+
+  const bookings = db
+    .prepare(
+      `
+    SELECT * FROM bookings
+    WHERE date(start_time) >= date(?)
+      AND date(start_time) <= date(?)
+      AND status != 'cancelled'
+  `,
+    )
+    .all(start.format("YYYY-MM-DD"), end.format("YYYY-MM-DD"));
+
+  let priorityBookings = 0;
+  let regularBookings = 0;
+  let prioritySlotsUsed = 0;
+
+  for (const b of bookings) {
+    if (b.is_priority) {
+      priorityBookings++;
+      prioritySlotsUsed++;
+    } else {
+      regularBookings++;
+    }
+  }
+
+  const zonesWithPriority = db
+    .prepare("SELECT * FROM zones WHERE priority_slots > 0 AND is_active = 1")
+    .all();
+
+  return {
+    period: {
+      start: start.format("YYYY-MM-DD"),
+      end: end.format("YYYY-MM-DD"),
+    },
+    priorityUsers,
+    totalBookings: bookings.length,
+    priorityBookings,
+    regularBookings,
+    prioritySlotsUsed,
+    prioritySlotsTotal: zonesWithPriority.reduce(
+      (sum, z) => sum + z.priority_slots,
+      0,
+    ),
+    zonesWithPriority: zonesWithPriority.map((z) => ({
+      id: z.id,
+      name: z.name,
+      capacity: z.capacity,
+      prioritySlots: z.priority_slots,
+    })),
+    priorityUtilizationRate:
+      zonesWithPriority.length > 0
+        ? parseFloat(
+            (
+              (prioritySlotsUsed /
+                (zonesWithPriority.reduce(
+                  (sum, z) => sum + z.priority_slots,
+                  0,
+                ) *
+                  30)) *
+              100
+            ).toFixed(2),
+          )
+        : 0,
+  };
+}
+
+function getAdvancedDashboardStats() {
+  const basic = getDashboardStats();
+  const today = dayjs().format("YYYY-MM-DD");
+
+  const recurringActive = db
+    .prepare(
+      "SELECT COUNT(*) as cnt FROM recurring_slots WHERE status = 'active'",
+    )
+    .get().cnt;
+
+  const waitlistWaiting = db
+    .prepare(
+      "SELECT COUNT(*) as cnt FROM booking_waitlist WHERE status = 'waiting'",
+    )
+    .get().cnt;
+
+  const waitlistNotified = db
+    .prepare(
+      "SELECT COUNT(*) as cnt FROM booking_waitlist WHERE status = 'notified'",
+    )
+    .get().cnt;
+
+  const priorityUsers = db
+    .prepare("SELECT COUNT(*) as cnt FROM users WHERE is_priority = 1")
+    .get().cnt;
+
+  const todayBlocked = db
+    .prepare(
+      `
+    SELECT COUNT(*) as cnt FROM bookings
+    WHERE status = 'blocked' AND date(start_time) = date(?)
+  `,
+    )
+    .get(today).cnt;
+
+  const todayUnconfirmed = db
+    .prepare(
+      `
+    SELECT COUNT(*) as cnt FROM bookings
+    WHERE status = 'pending' AND confirmed_at IS NULL
+      AND date(start_time) = date(?)
+  `,
+    )
+    .get(today).cnt;
+
+  return {
+    ...basic,
+    recurringActive,
+    waitlistWaiting,
+    waitlistNotified,
+    priorityUsers,
+    todayBlocked,
+    todayUnconfirmed,
+  };
+}
+
 module.exports = {
   getZoneUtilization,
   getAllZonesUtilization,
   getPeakHours,
   getOverallMissedRate,
   getDashboardStats,
+  getRecurringSlotsStats,
+  getWaitlistStats,
+  getPrioritySlotsStats,
+  getAdvancedDashboardStats,
 };

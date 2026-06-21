@@ -1,11 +1,15 @@
 const db = require("../db");
 
-function listZones({ isActive } = {}) {
+function listZones({ isActive, type } = {}) {
   let sql = "SELECT * FROM zones WHERE 1=1";
   const params = [];
   if (isActive !== undefined) {
     sql += " AND is_active = ?";
     params.push(isActive ? 1 : 0);
+  }
+  if (type) {
+    sql += " AND type = ?";
+    params.push(type);
   }
   sql += " ORDER BY id ASC";
   return db.prepare(sql).all(...params);
@@ -15,27 +19,57 @@ function getZoneById(id) {
   return db.prepare("SELECT * FROM zones WHERE id = ?").get(id);
 }
 
-function createZone({ name, description, capacity, openStart, openEnd }) {
+function createZone({
+  name,
+  type,
+  description,
+  capacity,
+  prioritySlots,
+  openStart,
+  openEnd,
+}) {
   if (!name || !openStart || !openEnd) {
     throw new Error("名称和开放时间不能为空");
   }
   if (!capacity || capacity < 1) {
     throw new Error("容量必须大于0");
   }
+  const slotCapacity = capacity;
+  const slotPrioritySlots = prioritySlots !== undefined ? prioritySlots : 0;
+  if (slotPrioritySlots > slotCapacity) {
+    throw new Error("优先名额不能大于总容量");
+  }
   const result = db
     .prepare(
       `
-    INSERT INTO zones (name, description, capacity, open_start, open_end)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO zones (name, type, description, capacity, priority_slots, open_start, open_end)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
     )
-    .run(name, description || null, capacity, openStart, openEnd);
+    .run(
+      name,
+      type || "general",
+      description || null,
+      slotCapacity,
+      slotPrioritySlots,
+      openStart,
+      openEnd,
+    );
   return getZoneById(result.lastInsertRowid);
 }
 
 function updateZone(
   id,
-  { name, description, capacity, openStart, openEnd, isActive },
+  {
+    name,
+    type,
+    description,
+    capacity,
+    prioritySlots,
+    openStart,
+    openEnd,
+    isActive,
+  },
 ) {
   const zone = getZoneById(id);
   if (!zone) throw new Error("功能区不存在");
@@ -47,13 +81,29 @@ function updateZone(
     updates.push("name = ?");
     params.push(name);
   }
+  if (type !== undefined) {
+    updates.push("type = ?");
+    params.push(type);
+  }
   if (description !== undefined) {
     updates.push("description = ?");
     params.push(description);
   }
-  if (capacity !== undefined) {
-    updates.push("capacity = ?");
-    params.push(capacity);
+  if (capacity !== undefined || prioritySlots !== undefined) {
+    const newCapacity = capacity !== undefined ? capacity : zone.capacity;
+    const newPrioritySlots =
+      prioritySlots !== undefined ? prioritySlots : zone.priority_slots;
+    if (newPrioritySlots > newCapacity) {
+      throw new Error("优先名额不能大于总容量");
+    }
+    if (capacity !== undefined) {
+      updates.push("capacity = ?");
+      params.push(capacity);
+    }
+    if (prioritySlots !== undefined) {
+      updates.push("priority_slots = ?");
+      params.push(prioritySlots);
+    }
   }
   if (openStart !== undefined) {
     updates.push("open_start = ?");
